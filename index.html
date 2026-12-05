@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>看圖猜謎 (Q → M → H → A)</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            min-height: 100dvh;
+            background: #0f172a;
+            color: #fff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            overflow: hidden;
+        }
+        .viewer-shell {
+            width: 100%;
+            height: 100%;
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: clamp(10px, 2vw, 18px);
+            gap: 10px;
+        }
+        .top-bar {
+            position: relative;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            min-height: 38px;
+            flex-shrink: 0;
+        }
+        .pill {
+            background: rgba(255, 255, 255, 0.14);
+            padding: 6px 13px;
+            border-radius: 999px;
+            font-size: clamp(0.82rem, 2.2vw, 0.98rem);
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .stage-center {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2;
+        }
+        .stage-q { background: #0284c7; }
+        .stage-m { background: #7c3aed; }
+        .stage-h { background: #d97706; }
+        .stage-a { background: #059669; }
+        .answer-reveal {
+            background: rgba(5, 150, 105, 0.35);
+            border: 1px solid #34d399;
+            color: #ecfdf5;
+        }
+        .photo-stage {
+            flex: 1 1 auto;
+            min-height: 0;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 16px;
+            overflow: hidden;
+            cursor: pointer;
+            position: relative;
+            padding: 8px;
+        }
+        .photo-stage img {
+            width: auto;
+            height: auto;
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            border-radius: 10px;
+        }
+        .status-msg {
+            color: #94a3b8;
+            font-size: clamp(0.95rem, 2.5vw, 1.1rem);
+            font-weight: 700;
+            text-align: center;
+            padding: 16px;
+            line-height: 1.6;
+        }
+        .hidden { display: none !important; }
+        .bottom-bar {
+            display: grid;
+            grid-template-columns: auto 1fr auto;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        button {
+            padding: clamp(11px, 2vh, 15px) clamp(12px, 3vw, 20px);
+            border: none;
+            border-radius: 12px;
+            font-size: clamp(0.92rem, 2.4vw, 1.05rem);
+            font-weight: 700;
+            color: #fff;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        button:active { transform: scale(0.98); }
+        button:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-prev { background: #334155; }
+        .btn-next { background: #10b981; }
+        .btn-shuffle { background: #0ea5e9; }
+    </style>
+</head>
+<body>
+    <div class="viewer-shell">
+        <div class="top-bar">
+            <span id="group-progress" class="pill">第 1 / 1 組</span>
+            <span id="step-badge" class="pill stage-center stage-q">題目 (Q)</span>
+            <span id="answer-name-pill" class="pill">???</span>
+        </div>
+
+        <div class="photo-stage" onclick="nextCard()">
+            <div id="status-msg" class="status-msg">圖片載入中...</div>
+            <img id="card-img" class="hidden" alt="quiz card" />
+        </div>
+
+        <div class="bottom-bar">
+            <button id="prev-btn" class="btn-prev" onclick="prevCard()">⬅ 上一張</button>
+            <button id="next-btn" class="btn-next" onclick="nextCard()">看嘴巴 (M) ➡</button>
+            <button class="btn-shuffle" onclick="reshuffleGroups()">🔀 洗牌</button>
+        </div>
+    </div>
+
+    <script>
+        // 將 Apps Script 產生的 QUIZ_GROUPS 貼在下方
+        const QUIZ_GROUPS = [
+            {
+                "id": "Claire_1",
+                "q": "https://drive.google.com/thumbnail?id=1o36RqXxbikrj_Xq8dIOTIcBrQO_QeEV_&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=1-KWdvweO0c5RJTEacObyLXA-wHjJNVDr&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=1DvMlUXe_R7ZhJvtV_iFEU5_2TlAFBxZL&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=1sm3rkIMkXH3llXKrVchOqzI0M_xEuvwD&sz=w1600"
+            },
+            {
+                "id": "Debbie_1",
+                "q": "https://drive.google.com/thumbnail?id=1hlUxI768GOM7PC-C2EOSahI5jOvC-kzQ&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=1dQ7ycBfElD0Qx5FkF0XVhXFZbzy33y9P&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=1s_nbRNI4cRiCvg5RejS18Lg03-gIfseS&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=17x9FaOr1Wi6Fm1bP1RKoBkVI8UP6cTBK&sz=w1600"
+            },
+            {
+                "id": "Debbie_2",
+                "q": "https://drive.google.com/thumbnail?id=1RIupLGsfHtPLuEzxPrZnKTTrYmI44VTC&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=1d5Oo18wKxZEtYedXO8NDrNEsBG8XzDeY&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=16-_udwxX0LrpUojsngxcpIG36ypf68Mp&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=1d_OYkQOns688HhsSjaf2fvN_28EjcPIv&sz=w1600"
+            },
+            {
+                "id": "Pei_1",
+                "q": "https://drive.google.com/thumbnail?id=18XNtYN9Rbrmbaxg9asHu8P8q0ge4F0y_&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=13g0JZnnFHxfw6zbtafG9yVAnP3d2qRQ5&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=1M7RUCbA7BauDN-7L2qN6pLHo4K1MaQyo&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=1ocIupWV3cJQ-frKvGn5aEcC6Dj7qGVFH&sz=w1600"
+            },
+            {
+                "id": "Pei_2",
+                "q": "https://drive.google.com/thumbnail?id=1Yih3wKBClTJlCOm9dtQcdtTaTzxcW6ET&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=1FeSAmMAvIVrgHvt9dXehCgXkbKFuGip4&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=1rlqCHGjEDfUjAhz-G0KFrnNDgFsZ6Zxn&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=1TN7Af1_Dgi5wnQuW9uELmkIFoo_JMgVW&sz=w1600"
+            },
+            {
+                "id": "嘟比_1",
+                "q": "https://drive.google.com/thumbnail?id=1kWTZtDJnFCs-XFo8up-VzPHyHoZL1DXv&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=1G0aEY7F1aVNTjWUXIRpSZVHA7zW6lqXh&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=1hL4VI7f4EdkK4WaGCDtdlOjroyhIlahW&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=1i-k4rwDsxNNppDzMxdz_vnftuYD7C19n&sz=w1600"
+            },
+            {
+                "id": "嘟比_2",
+                "q": "https://drive.google.com/thumbnail?id=1R9FMCxRx-pNG134w0rO4udFZOpb5sm-N&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=10o-2_aNYfFvyyuRxKzsXNFJVPlxz9EWD&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=1FMXUTJdRH6MDI6MSmAp7Z8RYx1d92Omv&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=1wkaXy7FsNXfWGRlBFtNTl87w0JKEa4Ag&sz=w1600"
+            },
+            {
+                "id": "素理_1",
+                "q": "https://drive.google.com/thumbnail?id=1JS-pgORut_j9dpsyJXZxdXQW-cZLbBrI&sz=w1600",
+                "m": "https://drive.google.com/thumbnail?id=1YAU4F4R2_WqPo8FeA9tciauNOaG8J9er&sz=w1600",
+                "h": "https://drive.google.com/thumbnail?id=1KUonu9ng4aQqNYzNcjGp89plHv4TQsow&sz=w1600",
+                "a": "https://drive.google.com/thumbnail?id=1HxErwZksTy-E_edIkcyjZ1ngl79VrNrc&sz=w1600"
+            }
+        ];
+
+        const ALL_STEPS = [
+            { key: "q", label: "題目 (Q)", cls: "stage-q", nextLabel: "看嘴巴 (M) ➡" },
+            { key: "m", label: "嘴巴 (M)", cls: "stage-m", nextLabel: "看提示 (H) ➡" },
+            { key: "h", label: "提示 (H)", cls: "stage-h", nextLabel: "看答案 (A) ➡" },
+            { key: "a", label: "答案 (A)", cls: "stage-a", nextLabel: "下一組 ➡" }
+        ];
+
+        let order = [];
+        let gIdx = 0;
+        let activeSteps = [];
+        let sIdx = 0;
+
+        function toDirectDriveImageUrl(rawUrl) {
+            const url = (rawUrl || "").trim();
+            if (!url) return "";
+            const matchD = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+            if (matchD) {
+                return `https://drive.google.com/thumbnail?id=${matchD[1]}&sz=w1600`;
+            }
+            const matchId = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            if (matchId) {
+                return `https://drive.google.com/thumbnail?id=${matchId[1]}&sz=w1600`;
+            }
+            return url;
+        }
+
+        function extractDisplayName(groupObj) {
+            if (!groupObj) return "";
+            if (groupObj.name && String(groupObj.name).trim()) {
+                return String(groupObj.name).trim();
+            }
+            const rawId = String(groupObj.id || "").trim();
+            return rawId.replace(/_\d+$/, "");
+        }
+
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function getGroupSteps(groupObj) {
+            const available = ALL_STEPS.filter(st => Boolean((groupObj[st.key] || "").trim()));
+            return available.length > 0 ? available : ALL_STEPS;
+        }
+
+        function preloadGroup(groupObj) {
+            if (!groupObj) return;
+            ALL_STEPS.forEach(st => {
+                const src = toDirectDriveImageUrl(groupObj[st.key]);
+                if (src) {
+                    const img = new Image();
+                    img.src = src;
+                }
+            });
+        }
+
+        function loadGroupAt(newGroupIdx, startAtEnd = false) {
+            gIdx = newGroupIdx;
+            const group = QUIZ_GROUPS[order[gIdx]];
+            activeSteps = getGroupSteps(group);
+            sIdx = startAtEnd ? activeSteps.length - 1 : 0;
+            renderCard();
+        }
+
+        function reshuffleGroups() {
+            order = shuffleArray(QUIZ_GROUPS.map((_, i) => i));
+            if (order.length === 0) return;
+            loadGroupAt(0, false);
+        }
+
+        function renderCard() {
+            if (order.length === 0) return;
+            const group = QUIZ_GROUPS[order[gIdx]];
+            const step = activeSteps[sIdx];
+
+            document.getElementById("group-progress").textContent = `第 ${gIdx + 1} / ${order.length} 組`;
+
+            const badge = document.getElementById("step-badge");
+            badge.textContent = step.label;
+            badge.className = `pill stage-center ${step.cls}`;
+
+            // 只有在答案 (a) 階段才在右上角顯示 {name}
+            const namePill = document.getElementById("answer-name-pill");
+            if (step.key === "a") {
+                const revealName = extractDisplayName(group);
+                namePill.textContent = revealName || "答案揭曉";
+                namePill.className = "pill answer-reveal";
+            } else {
+                namePill.textContent = "???";
+                namePill.className = "pill";
+            }
+
+            document.getElementById("prev-btn").disabled = (gIdx === 0 && sIdx === 0);
+            const isLastStepInGroup = (sIdx === activeSteps.length - 1);
+            const isVeryLastCard = (gIdx === order.length - 1 && isLastStepInGroup);
+            document.getElementById("next-btn").textContent = isVeryLastCard
+                ? "重新洗牌 🔄"
+                : (isLastStepInGroup ? "下一組 ➡" : step.nextLabel);
+
+            const imgEl = document.getElementById("card-img");
+            const msgEl = document.getElementById("status-msg");
+            const imgSrc = toDirectDriveImageUrl(group[step.key]);
+
+            imgEl.classList.add("hidden");
+            if (!imgSrc) {
+                msgEl.textContent = `${group.id || "此題組"} 的 ${step.key} 尚未設定圖片網址`;
+                msgEl.classList.remove("hidden");
+                return;
+            }
+
+            msgEl.textContent = `正在載入 ${step.label} ...`;
+            msgEl.classList.remove("hidden");
+
+            preloadGroup(group);
+            if (gIdx + 1 < order.length) {
+                preloadGroup(QUIZ_GROUPS[order[gIdx + 1]]);
+            }
+
+            imgEl.onload = () => {
+                msgEl.classList.add("hidden");
+                imgEl.classList.remove("hidden");
+            };
+            imgEl.onerror = () => {
+                msgEl.innerHTML = `無法載入圖片 (${step.label})<br>請確認裝置已登入有權限的 Google 帳號，且 Google Drive 檔案已分享給該帳號。`;
+            };
+            imgEl.src = imgSrc;
+        }
+
+        function nextCard() {
+            if (sIdx < activeSteps.length - 1) {
+                sIdx++;
+                renderCard();
+            } else if (gIdx < order.length - 1) {
+                loadGroupAt(gIdx + 1, false);
+            } else {
+                reshuffleGroups();
+            }
+        }
+
+        function prevCard() {
+            if (sIdx > 0) {
+                sIdx--;
+                renderCard();
+            } else if (gIdx > 0) {
+                loadGroupAt(gIdx - 1, true);
+            }
+        }
+
+        reshuffleGroups();
+    </script>
+</body>
+</html>
